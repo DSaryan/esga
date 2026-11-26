@@ -1,0 +1,102 @@
+{
+  "units": "ft",
+  "depth": 65,
+  "clearHeight": 13,
+  "fullHeight": 16.7,
+  "trayTop": 16,
+  "rugInset": 4,
+  "inlay": [
+    {
+      "from": 0.05,
+      "to": 0.4,
+      "color": "#c9971f"
+    },
+    {
+      "from": 0.4,
+      "to": 0.9,
+      "color": "#e9e5dc"
+    },
+    {
+      "from": 0.9,
+      "to": 1.2,
+      "color": "#c9971f"
+    }
+  ],
+  "stage": {
+    "w": 18,
+    "d": 12,
+    "h": 1.5,
+    "wallGap": 8
+  },
+  "riser": {
+    "w": 16,
+    "d": 4,
+    "h": 2.5,
+    "wallGap": 4
+  },
+  "sections": [
+    {
+      "id": "br1",
+      "name": "Ballroom 1",
+      "width": 38.25
+    },
+    {
+      "id": "br2",
+      "name": "Ballroom 2",
+      "width": 37.25
+    },
+    {
+      "id": "br3",
+      "name": "Ballroom 3",
+      "width": 37.25
+    }
+  ],
+  "venues": [
+    {
+      "id": "br1",
+      "name": "Ballroom 1",
+      "sections": [
+        "br1"
+      ]
+    },
+    {
+      "id": "br2",
+      "name": "Ballroom 2",
+      "sections": [
+        "br2"
+      ]
+    },
+    {
+      "id": "br3",
+      "name": "Ballroom 3",
+      "sections": [
+        "br3"
+      ]
+    },
+    {
+      "id": "br12",
+      "name": "Ballroom 1 & 2",
+      "sections": [
+        "br1",
+        "br2"
+      ]
+    },
+    {
+      "id": "br23",
+      "name": "Ballroom 2 & 3",
+      "sections": [
+        "br2",
+        "br3"
+      ]
+    },
+    {
+      "id": "br123",
+      "name": "Ballroom 1, 2 & 3",
+      "sections": [
+        "br1",
+        "br2",
+        "br3"
+      ]
+    }
+  ]
+}

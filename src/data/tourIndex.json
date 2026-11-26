@@ -1,0 +1,19 @@
+{
+  "br1": {
+    "boardroom": [
+      25
+    ],
+    "classroom": [
+      25
+    ],
+    "cluster": [
+      25
+    ],
+    "reception": [
+      25
+    ],
+    "theatre": [
+      25
+    ]
+  }
+}

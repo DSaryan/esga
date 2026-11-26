@@ -1,0 +1,28 @@
+{
+ "id": "br1-cluster-30-standard",
+ "venue": "br1",
+ "style": "cluster",
+ "guests": 30,
+ "theme": "standard",
+ "eyeHeight": 5.2,
+ "nodes": [
+  {
+   "id": "back",
+   "x": 0.0,
+   "y": -27.5,
+   "yaw": 3.141592653589793
+  },
+  {
+   "id": "mid",
+   "x": 0.0,
+   "y": -0.0,
+   "yaw": 3.141592653589793
+  },
+  {
+   "id": "front",
+   "x": 0.0,
+   "y": 10.5,
+   "yaw": 0.0
+  }
+ ]
+}

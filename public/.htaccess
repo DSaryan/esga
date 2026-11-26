@@ -1,0 +1,3 @@
+AddType model/gltf-binary .glb
+AddType application/json .json
+Options -Indexes

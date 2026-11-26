@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+
+.env.local
+generated/360/raw/
+.claude/settings.local.json
+__pycache__/
+*.pyc
+tsconfig.tsbuildinfo
