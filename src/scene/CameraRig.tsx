@@ -10,6 +10,8 @@ export type ViewId = 'entrance' | 'centre' | 'stage' | 'corner' | 'overview' | '
 
 /** Shared, mutable input for the on-screen walk pad. */
 export const walkInput = { forward: 0, turn: 0 };
+/** When a chair, table or bouquet was last clicked (selection), so the walk does not also move there. */
+export const pickGuard = { t: 0 };
 
 const EYE = 5.4;
 
@@ -20,7 +22,28 @@ const DEV_CAM = (() => {
   return v && v.length === 6 && v.every(Number.isFinite) ? v : null;
 })();
 
+/** Viewpoints for a small meeting room (Demo org): eye height, inside the walls. */
+function roomPreset(view: ViewId, w: number, d: number) {
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  switch (view) {
+    case 'centre':
+      return { pos: V(-5.4, 5.6, 6.8), target: V(1.2, 2.4, -4.5) };
+    case 'stage':
+      return { pos: V(2.8, 5.1, -d / 2 + 4.5), target: V(-1.5, 2.6, 4) };
+    case 'corner':
+      return { pos: V(w / 2 - 1.4, 7.4, -d / 2 + 1.6), target: V(-1, 2.2, 2) };
+    case 'overview':
+      return { pos: V(w * 0.35, Math.max(w, d) * 1.15, d * 0.7), target: V(0, 0, 0) };
+    case 'walk':
+      return { pos: V(0, EYE, d / 2 - 2.5), target: V(0, EYE, -d / 2) };
+    case 'entrance':
+    default:
+      return { pos: V(-w / 2 + 2.2, 5.4, d / 2 - 1.6), target: V(0.6, 2.8, -d / 2 + 2) };
+  }
+}
+
 function preset(view: ViewId, w: number, d: number) {
+  if (d < 30) return roomPreset(view, w, d);
   if (DEV_CAM && view === 'entrance') return { pos: new THREE.Vector3(DEV_CAM[0], DEV_CAM[1], DEV_CAM[2]), target: new THREE.Vector3(DEV_CAM[3], DEV_CAM[4], DEV_CAM[5]) };
   switch (view) {
     // Entrance, Centre and Near the stage stand where the photos of the same
@@ -81,7 +104,14 @@ export function CameraRig({ view, nonce, width, depth, frozen = false }: { view:
       const click = drag && drag.moved < 6;
       drag = null;
       if (!click) return;
-      // A click (not a drag): walk to the spot on the floor under the pointer.
+      // A click (not a drag): walk to the spot on the floor under the pointer, unless
+      // the click selected something (the selection's click event fires right after this).
+      setTimeout(() => {
+        if (performance.now() - pickGuard.t < 300) return;
+        walkTo(e);
+      }, 0);
+    };
+    const walkTo = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       const ray = new THREE.Raycaster();

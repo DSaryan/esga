@@ -49,6 +49,8 @@ export function PhotoView({
   const shown = useRef<string | null>(null);
   /** Vertical extent of the current photo on the sphere, degrees. */
   const vExtent = useRef(60);
+  /** Horizontal extent of the current photo on the sphere, degrees (narrower for upright phone photos). */
+  const hExtent = useRef(SPREAD);
   const [spot, setSpotState] = useState<ViewSpot>(startSpot);
   const setSpot = (s: ViewSpot) => {
     setSpotState(s);
@@ -63,7 +65,9 @@ export function PhotoView({
   const panoData = (img: HTMLImageElement): PanoData => {
     const w = img.naturalWidth || img.width;
     const h = img.naturalHeight || img.height;
-    const fullWidth = Math.round((w * 360) / SPREAD);
+    // An upright phone photo covers about 64° across; a wide AI photo is spread over SPREAD.
+    hExtent.current = w >= h ? SPREAD : 64;
+    const fullWidth = Math.round((w * 360) / hExtent.current);
     const fullHeight = Math.round(fullWidth / 2);
     vExtent.current = (h / fullHeight) * 180;
     return {
@@ -81,7 +85,7 @@ export function PhotoView({
   const clamp = (v: Viewer, p: Position): Position => {
     const hFov = v.state.hFov;
     const vFov = v.state.vFov;
-    const maxYaw = Math.max(0, (SPREAD - hFov) / 2) * DEG;
+    const maxYaw = Math.max(0, (hExtent.current - hFov) / 2) * DEG;
     const maxPitch = Math.max(0, (vExtent.current - vFov) / 2) * DEG;
     const yaw = p.yaw > Math.PI ? p.yaw - 2 * Math.PI : p.yaw;
     const y = Math.min(maxYaw, Math.max(-maxYaw, yaw));
@@ -125,7 +129,11 @@ export function PhotoView({
       });
       v.addEventListener('panorama-loaded', () => {
         // Never zoom out past the photo's top and bottom.
-        v!.setOption('maxFov', Math.max(30, Math.floor(vExtent.current - 2)));
+        // …nor wider than its sides (an upright photo in a wide viewer shows a band you pan up and down).
+        const el = box.current;
+        const aspect = el && el.clientHeight ? el.clientWidth / el.clientHeight : 16 / 9;
+        const fitSides = (2 * Math.atan(Math.tan((hExtent.current * DEG) / 2) / aspect)) / DEG - 1;
+        v!.setOption('maxFov', Math.max(20, Math.floor(Math.min(vExtent.current - 2, fitSides))));
         v!.rotate(v!.getPosition());
       });
       v.addEventListener('ready', () => onReady?.(), { once: true });

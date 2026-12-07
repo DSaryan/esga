@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { RISER, STAGE } from '../layout/layout';
 import type { Layout } from '../layout/layout';
 import { bloomSphere, Flowers, gardenMound, Instances, Item, mat, newFlowers, seeded } from './Flowers';
-import { fabric, metal } from './materials';
+import { linen, metal } from './materials';
 import { uplightTexture } from './textures';
 import type { Theme } from './themes';
 
@@ -23,9 +23,9 @@ export function Decor({ layout, theme, photo = false }: { layout: Layout; theme:
   );
   const mats = useMemo(
     () => ({
-      plinth: new THREE.MeshPhysicalMaterial({ color: '#f5f1ea', roughness: 0.35, clearcoat: 0.4 }),
+      plinth: new THREE.MeshPhysicalMaterial({ color: '#f5f2ec', roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.12 }),
       pole: metal('#c49a45', 0.3),
-      aisle: fabric(theme.aisle && theme.aisle !== 'none' ? theme.aisle : '#fff', { repeat: 30, rough: 0.95, side: THREE.FrontSide }),
+      aisle: linen(theme.aisle && theme.aisle !== 'none' ? theme.aisle : '#fff'),
       can: new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.5 }),
       wash: new THREE.MeshBasicMaterial({
         map: uplightTexture(),

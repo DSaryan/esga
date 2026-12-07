@@ -126,9 +126,11 @@ function flatten(src: THREE.Scene): { scene: THREE.Scene; dispose: () => void } 
     }
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-    const mat = mesh.material as THREE.Material;
+    // Photo flower cards are a real-time trick: the path tracer gets the 3D blooms instead.
+    const fb = mesh.userData.fallback as { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined;
+    const mat = fb ? fb.material : (mesh.material as THREE.Material);
     if (mat.blending === THREE.AdditiveBlending) return; // fake light pools: replaced by real lights
-    const geom = mesh.geometry;
+    const geom = fb ? fb.geometry : mesh.geometry;
     if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
       const im = mesh as THREE.InstancedMesh;
       for (let i = 0; i < im.count; i++) {

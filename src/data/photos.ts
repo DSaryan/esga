@@ -67,7 +67,9 @@ const SLUG: Record<SeatingStyle, string> = {
 };
 
 /** Ballrooms 1, 2 and 3 are identical, so one set of photos serves all three. */
-const HALL: Record<string, string> = { br1: 'ballroom-1', br2: 'ballroom-1', br3: 'ballroom-1' };
+const HALL: Record<string, string> = { br1: 'ballroom-1', br2: 'ballroom-1', br3: 'ballroom-1', 'demo-room': 'demo-room' };
+/** Guest counts there is a photo for, where a hall differs from PHOTO_TIERS (the Demo room seats 10). */
+const HALL_TIERS: Record<string, Partial<Record<SeatingStyle, number[]>>> = { 'demo-room': { boardroom: [10] } };
 
 /** Photo name without extension → URL (with a version so a replaced photo is not cached). */
 export type PhotoIndex = Map<string, string>;
@@ -88,7 +90,7 @@ export const VIEW_SPOTS: ViewSpot[] = ['entrance', 'centre', 'stage'];
 export function photoFor(index: PhotoIndex, venueId: string, style: SeatingStyle, guests: number, theme: ThemeId): PhotoChoice | undefined {
   const hall = HALL[venueId];
   if (!hall) return undefined;
-  const tiers = PHOTO_TIERS[style];
+  const tiers = HALL_TIERS[venueId]?.[style] ?? PHOTO_TIERS[style];
   const want = guests > 0 ? (tiers.find((t) => t >= guests) ?? tiers[tiers.length - 1]) : tiers[tiers.length - 1];
   // The tier that seats everyone first, then larger ones, then smaller ones.
   const order = [want, ...tiers.filter((t) => t > want), ...tiers.filter((t) => t < want).reverse()];

@@ -217,7 +217,19 @@ export function runnerGeometry(len: number, width: number, h = 2.5): THREE.Buffe
 export function coveredChair(): THREE.BufferGeometry {
   const skirt = drapedCloth(roundedRectPath(1.55, 1.5, 0.18, 0.08), 1.5, { flare: 0.08, foldLen: 0.32, foldAmp: 0.025, rows: 8, top: null });
   const seat = new RoundedBoxGeometry(1.6, 0.22, 1.55, 3, 0.1).translate(0, 1.47, 0);
-  const back = new RoundedBoxGeometry(1.52, 2.0, 0.36, 4, 0.17).rotateX(0.1).translate(0, 2.45, 0.6);
+  // The cover over the back: a soft pillow, a little wider at the top, fuller in the
+  // middle, with shallow vertical pulls in the fabric.
+  const back = new RoundedBoxGeometry(1.52, 2.0, 0.36, 6, 0.17);
+  const pos = back.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ty = (y + 1) / 2; // 0 bottom, 1 top
+    const nx = x / 0.76;
+    const puff = 1 + 0.35 * Math.cos(nx * Math.PI * 0.5) * Math.sin(ty * Math.PI);
+    const pull = 0.012 * Math.sin(nx * Math.PI * 3.5) * (1 - ty);
+    pos.setXYZ(i, x * (0.96 + 0.08 * ty), y, z * puff + Math.sign(z) * pull);
+  }
+  back.rotateX(0.1).translate(0, 2.45, 0.6);
   return merge([skirt, seat, back]);
 }
 
@@ -322,11 +334,13 @@ interface PetalOpts {
   ruffle?: number;
   /** colour at the petal base (0..1, multiplies the instance colour) */
   base?: number;
+  /** outer rose petals: the edges near the tip roll back into points */
+  roll?: number;
 }
 
 /** One rounded-ovate petal. Base at origin, grows +y, cupped towards +z. */
 function petal(o: PetalOpts): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(o.width, o.len, 6, 8);
+  const g = new THREE.PlaneGeometry(o.width, o.len, o.roll ? 10 : 6, o.roll ? 12 : 8);
   const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   const base = o.base ?? 0.62;
@@ -338,6 +352,7 @@ function petal(o: PetalOpts): THREE.BufferGeometry {
     const x = p.getX(i) * prof;
     let z = o.cup * across * across * o.width * 0.5 * (0.4 + t * 0.6) - o.curl * t * t * o.len;
     if (o.ruffle) z += o.ruffle * Math.sin(across * 7 + t * 5) * t * t * o.len;
+    if (o.roll) z -= o.roll * (0.35 + 0.65 * smooth(0.2, 1, Math.abs(across))) * smooth(0.55, 1, t) * o.width * 0.5;
     p.setXYZ(i, x, t * o.len, z);
     const k = base + (1 - base) * Math.pow(t, 0.7) - 0.05 * Math.abs(across) * (1 - t);
     col[i * 3] = Math.min(1, k * 1.0);
@@ -384,18 +399,51 @@ function bloom(rings: Ring[], centre: { r: number; color: number } | null, seed 
   return g;
 }
 
-/** Garden rose: tight spiral heart, cupped middle, reflexed outer petals. */
-export const roseGeometry = () =>
+/**
+ * Red rose as seen in a florist's bouquet: petals set on a spiral (golden angle),
+ * a tight dark heart that wraps round itself, cupped middle petals and big outer
+ * petals whose edges roll back into points.
+ */
+export const roseGeometry = () => {
+  const parts: THREE.BufferGeometry[] = [];
+  const r = rng(3);
+  const N = 30;
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1); // 0 heart → 1 outermost
+    const j = 0.92 + r() * 0.16;
+    const pg = petal({
+      len: (0.24 + 0.44 * k) * j,
+      width: (0.26 + 0.5 * k) * j,
+      cup: 1.25 - 0.75 * k,
+      curl: -0.12 + 0.42 * k * k,
+      roll: k > 0.3 ? 0.25 + 0.35 * k : 0,
+      base: 0.3 + 0.4 * k,
+    });
+    pg.rotateX(-(0.04 + 1.2 * Math.pow(k, 1.5) + (r() - 0.5) * 0.08));
+    pg.rotateY(i * 2.39996 + (r() - 0.5) * 0.2);
+    parts.push(pg);
+  }
+  const c = new THREE.SphereGeometry(0.07, 10, 8).scale(1, 1.4, 1).translate(0, 0.1, 0);
+  c.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count * 3).fill(0.3), 3));
+  parts.push(c);
+  const g = merge(parts);
+  g.computeBoundingSphere();
+  return g;
+};
+
+/** Marigold (genda): a dense pompom of small ruffled petals. */
+export const marigoldGeometry = () =>
   bloom(
     [
-      { n: 3, open: 0.08, len: 0.36, width: 0.34, cup: 1.0, curl: -0.08, base: 0.55 },
-      { n: 4, open: 0.22, len: 0.44, width: 0.42, cup: 0.9, curl: -0.04, base: 0.58 },
-      { n: 5, open: 0.42, len: 0.52, width: 0.5, cup: 0.75, curl: 0.04, base: 0.62 },
-      { n: 6, open: 0.7, len: 0.6, width: 0.58, cup: 0.55, curl: 0.16, base: 0.66 },
-      { n: 7, open: 1.05, len: 0.66, width: 0.64, cup: 0.4, curl: 0.32, base: 0.7 },
+      { n: 8, open: 0.15, len: 0.16, width: 0.14, cup: 0.8, curl: 0.05, ruffle: 0.12, base: 0.7 },
+      { n: 12, open: 0.45, len: 0.22, width: 0.16, cup: 0.7, curl: 0.08, ruffle: 0.12, base: 0.72 },
+      { n: 16, open: 0.8, len: 0.27, width: 0.17, cup: 0.6, curl: 0.1, ruffle: 0.12, base: 0.75 },
+      { n: 20, open: 1.15, len: 0.3, width: 0.18, cup: 0.5, curl: 0.12, ruffle: 0.1, base: 0.78 },
+      { n: 22, open: 1.5, len: 0.3, width: 0.18, cup: 0.4, curl: 0.15, ruffle: 0.1, base: 0.8 },
+      { n: 18, open: 1.85, len: 0.26, width: 0.17, cup: 0.35, curl: 0.15, ruffle: 0.08, base: 0.7 },
     ],
-    { r: 0.09, color: 0.5 },
-    3,
+    null,
+    11,
   );
 
 /** Open peony / ranunculus: many soft, ruffled petals around a full centre. */
@@ -437,23 +485,19 @@ export function clusterGeometry(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-/** Leaf: ovate, folded along a darker midrib, curling down. Base at origin, grows +y. */
+/**
+ * Leaf: a card for the scanned leaf (its outline comes from the texture's alpha),
+ * folded along the midrib and curling down towards the tip. Base at origin, grows +y.
+ */
 export function leafGeometry(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(0.42, 1, 6, 10);
+  const w = 0.546; // the scan's width / length
+  const g = new THREE.PlaneGeometry(w, 1, 6, 10);
   const p = g.attributes.position;
-  const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const t = Math.min(1, Math.max(0, p.getY(i) + 0.5));
-    const across = p.getX(i) / 0.21;
-    const w = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.8))), 0.8) * (t < 0.06 ? t * 16 : 1);
-    const x = p.getX(i) * w;
-    p.setXYZ(i, x, t, Math.abs(x) * 0.5 + t * t * 0.28);
-    const k = 0.75 + 0.25 * Math.min(1, Math.abs(across) * 3) - 0.1 * t;
-    col[i * 3] = k;
-    col[i * 3 + 1] = k;
-    col[i * 3 + 2] = k;
+    const t = p.getY(i) + 0.5; // 0 stem → 1 tip
+    const x = p.getX(i);
+    p.setXYZ(i, x, t, Math.abs(x) * 0.45 + t * t * 0.28);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
 }
@@ -569,3 +613,39 @@ export const urliGeometry = () =>
     ],
     36,
   );
+
+/** Low-poly marigold head for long garlands (ladi): a ruffled ball, ~1 unit across. */
+export function marigoldBallGeometry(): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(0.5, 14, 10);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = v.clone().normalize();
+    const ruffle = 1 + 0.09 * Math.sin(n.x * 23) * Math.sin(n.y * 19) * Math.sin(n.z * 21);
+    v.copy(n).multiplyScalar(0.5 * ruffle);
+    v.y *= 0.8;
+    p.setXYZ(i, v.x, v.y, v.z);
+    const k = 0.7 + 0.3 * (ruffle - 0.91) / 0.18;
+    col[i * 3] = k;
+    col[i * 3 + 1] = k;
+    col[i * 3 + 2] = k;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Pleated backdrop fabric: w × h, hanging from y = h, deep soft folds. */
+export function pleatedDrape(w: number, h: number, period = 0.9, amp = 0.16): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(w, h, Math.ceil(w / period) * 8, 6).translate(0, h / 2, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const t = 1 - p.getY(i) / h; // 0 top → 1 hem
+    p.setZ(i, amp * (0.7 + 0.3 * t) * Math.sin((x / period) * Math.PI * 2 + 0.6 * Math.sin(x * 0.37)));
+  }
+  g.computeVertexNormals();
+  return g;
+}

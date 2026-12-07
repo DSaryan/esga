@@ -8,3 +8,4 @@ generated/360/raw/
 __pycache__/
 *.pyc
 tsconfig.tsbuildinfo
+generated/models/

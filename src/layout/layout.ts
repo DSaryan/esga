@@ -10,6 +10,7 @@
 // A chair with rot = 0 faces -z (towards the stage).
 
 import { BALLROOM_DEPTH, SeatingStyle, Venue, venueWidth } from '../data/venues';
+import { roomLayout } from './roomLayout';
 
 export interface Chair {
   x: number;
@@ -381,6 +382,23 @@ function reception(width: number, depth: number, n: number): Partial<Layout> {
  * for this venue and style; when omitted or 0, the full chart capacity is shown.
  */
 export function buildLayout(venue: Venue, style: SeatingStyle, guests?: number): Layout {
+  if (venue.room) {
+    const { width, depth } = venue.room;
+    const cap = venue.capacity[style];
+    const target = guests && guests > 0 ? Math.max(2, Math.min(cap, Math.round(guests))) : cap;
+    const part = roomLayout(style, target, width, depth);
+    return {
+      ...part,
+      aisles: [],
+      stage: { stage: false, screen: false, podium: false, bar: false },
+      width,
+      depth,
+      placed: style === 'reception' ? part.standing.length : part.chairs.length,
+      target,
+      capacity: cap,
+      warnings: [],
+    };
+  }
   const width = venueWidth(venue);
   const depth = BALLROOM_DEPTH;
   const cap = venue.capacity[style];

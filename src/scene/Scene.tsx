@@ -1,7 +1,7 @@
 import { ContactShadows } from '@react-three/drei';
 import { advance, Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, SMAA, ToneMapping } from '@react-three/postprocessing';
-import { ToneMappingMode } from 'postprocessing';
+import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { BlendFunction, ToneMappingMode } from 'postprocessing';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -10,7 +10,11 @@ import type { Layout } from '../layout/layout';
 import { CameraRig, ViewId } from './CameraRig';
 import type { RoomVariant } from './BakedRoom';
 import { Decor } from './Decor';
+import { DemoFurniture, DemoLights, DemoRoom } from './DemoRoom';
+import type { SceneEdits, Selection } from './edits';
 import { Furniture } from './Furniture';
+import { HdriHall, type HdriSpec } from './HdriHall';
+import { StageDecor } from './StageDecor';
 import { PhotoMode, PhotoProgress } from './PhotoMode';
 import { ceilingPlan, Room } from './Room';
 import type { Theme } from './themes';
@@ -31,6 +35,67 @@ function Environment() {
     };
   }, [gl, scene, camera, get]);
   return null;
+}
+
+/**
+ * The real hall's ceiling lights, for our furniture: a soft key light from overhead
+ * that casts real shadows (seat under the chair back, chairs under the table edge,
+ * on the floor round each table). Without it the furniture is lit only by the soft
+ * all-round HDRI light and every white cover reads as flat clay.
+ */
+function HallKeyLight({ box }: { box: HdriSpec['box'] }) {
+  const { scene, invalidate } = useThree();
+  const light = useMemo(() => {
+    const l = new THREE.DirectionalLight('#fff4e4', 1.5);
+    // A little off vertical (towards the window wall) so shadows show round each base.
+    l.position.set(16, box.height + 30, box.centerZ + 12);
+    l.target.position.set(0, 0, box.centerZ);
+    l.castShadow = true;
+    l.shadow.mapSize.set(4096, 4096);
+    const c = l.shadow.camera;
+    c.left = -box.width / 2;
+    c.right = box.width / 2;
+    c.top = box.depth / 2;
+    c.bottom = -box.depth / 2;
+    c.near = 1;
+    c.far = box.height + 60;
+    l.shadow.bias = -0.0004;
+    l.shadow.normalBias = 0.04;
+    l.shadow.radius = 6;
+    l.shadow.blurSamples = 16;
+    return l;
+  }, [box]);
+  useEffect(() => {
+    scene.add(light, light.target);
+    return () => {
+      scene.remove(light, light.target);
+      light.dispose();
+    };
+  }, [scene, light]);
+  // Furniture remounts as the layout changes: keep every solid mesh casting and receiving
+  // (a few dozen meshes, all instanced, so walking them each frame is cheap).
+  useFrame(() => {
+    let changed = false;
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.userData.noShadow) return;
+      // The hall photo, flower cards (alpha quads) and see-through glass stay out.
+      const solid = ([] as THREE.Material[]).concat(m.material).every((x) => !(x as THREE.ShaderMaterial).isShaderMaterial && !x.transparent && x.visible);
+      const cast = solid && m.matrixWorld.elements[5] > 0; // not the mirror image
+      if (m.castShadow !== cast || m.receiveShadow !== solid) changed = true;
+      m.castShadow = cast;
+      m.receiveShadow = solid;
+    });
+    // The canvas renders on demand: draw once more so new meshes show their shadows.
+    if (changed) invalidate();
+  });
+  return (
+    // Floor: the hall photo cannot take shadows itself, so a catcher just above it does.
+    <mesh rotation-x={-Math.PI / 2} position={[0, 0.015, box.centerZ]} receiveShadow renderOrder={0} userData={{ noShadow: true }}>
+      <planeGeometry args={[box.width, box.depth]} />
+      <shadowMaterial transparent opacity={0.38} color="#1a120c" depthWrite={false} />
+    </mesh>
+  );
 }
 
 function Lights({ width, depth, sections }: { width: number; depth: number; sections: HallSection[] }) {
@@ -111,17 +176,32 @@ export interface SceneProps {
   snapshotNonce: number;
   onSnapshot: (url: string) => void;
   onReady?: () => void;
+  /** A single meeting room (Demo org) instead of the ballroom wing. */
+  room?: { width: number; depth: number; height: number; plain?: boolean };
+  /** A real hall from a 360° capture (Demo 2) instead of the modelled ballroom. */
+  hdri?: HdriSpec;
+  /** The customer's per-item changes (tablecloths, bouquets, swapped furniture). */
+  edits?: SceneEdits;
+  selection?: Selection;
+  onPick?: (s: Selection) => void;
+  onPlace?: (p: { x: number; y: number; z: number }) => void;
 }
 
 /**
  * High-resolution still: temporarily raises the render resolution (2–3x),
  * lets the full post-processing chain render, captures the canvas, restores.
  */
-function Snapshot({ nonce, onSnapshot }: { nonce: number; onSnapshot: (url: string) => void }) {
+function Snapshot({ nonce, onSnapshot, photo }: { nonce: number; onSnapshot: (url: string) => void; photo: boolean }) {
   const { gl, setDpr } = useThree();
   const pending = useRef<{ frames: number; prev: number } | null>(null);
   useEffect(() => {
     if (!nonce) return;
+    // A finished path-traced photo lives only at the current size: resizing the
+    // canvas resets the tracer and the capture comes out black. Save it as shown.
+    if (photo) {
+      onSnapshot(gl.domElement.toDataURL('image/jpeg', 0.95));
+      return;
+    }
     const prev = gl.getPixelRatio();
     const w = gl.domElement.clientWidth || 800;
     setDpr(Math.min(3, Math.max(prev * 2, 2800 / w)));
@@ -157,24 +237,60 @@ function ReadySignal({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
-export function Scene({ layout, sections, theme, view, viewNonce, layoutKey, photo, onPhotoProgress, snapshotNonce, onSnapshot, onReady }: SceneProps) {
+export function Scene({ layout, sections, theme, view, viewNonce, layoutKey, photo, onPhotoProgress, snapshotNonce, onSnapshot, onReady, room, hdri, edits, selection, onPick, onPlace }: SceneProps) {
   const { width, depth } = layout;
   const overview = view === 'overview';
   return (
     <Canvas
       dpr={[1, 2]}
+      // Real shadows only in the HDRI halls (HallKeyLight); R3F owns gl.shadowMap.
+      shadows={hdri && !photo ? 'variance' : false}
       camera={{ fov: 58, near: 0.3, far: 900, position: [0, 6.2, depth / 2 - 3.5] }}
       gl={{ antialias: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.84, preserveDrawingBuffer: true }}
     >
-      <Environment />
-      {photo ? <PhotoLights width={width} depth={depth} sections={sections} /> : <Lights width={width} depth={depth} sections={sections} />}
-      <Room width={width} depth={depth} sections={sections} theme={theme} stage={layout.stage} showCeiling={!overview} baked={bakedRoomFor(sections)} />
-      <Furniture layout={layout} theme={theme} />
-      <Decor layout={layout} theme={theme} photo={photo} />
+      {!hdri && <Environment />}
+      {hdri ? (
+        <>
+          <HdriHall hdri={hdri} />
+          <HallKeyLight box={hdri.box} />
+          <Furniture layout={layout} theme={theme} edits={edits} selection={selection} onPick={onPick} onPlace={onPlace} />
+          {/* Mirror image under the polished floor (the floor shader lets it show through). */}
+          <group scale={[1, -1, 1]}>
+            <Furniture layout={layout} theme={theme} edits={edits} />
+          </group>
+          <Decor layout={layout} theme={theme} photo={false} />
+          {hdri.stage && <StageDecor stage={hdri.stage} theme={theme} />}
+        </>
+      ) : room ? (
+        <>
+          <DemoLights height={room.height} />
+          <DemoRoom width={room.width} depth={room.depth} height={room.height} showCeiling={!overview} plain={room.plain} />
+          <DemoFurniture layout={layout} theme={theme} />
+        </>
+      ) : (
+        <>
+          {photo ? <PhotoLights width={width} depth={depth} sections={sections} /> : <Lights width={width} depth={depth} sections={sections} />}
+          <Room width={width} depth={depth} sections={sections} theme={theme} stage={layout.stage} showCeiling={!overview} baked={bakedRoomFor(sections)} />
+          <Furniture layout={layout} theme={theme} />
+          <Decor layout={layout} theme={theme} photo={photo} />
+        </>
+      )}
       {!photo && <ContactShadows key={layoutKey} position={[0, 0.02, 0]} scale={[width, depth]} resolution={1024} blur={1.6} far={4} opacity={0.5} frames={1} />}
       <CameraRig view={view} nonce={viewNonce} width={width} depth={depth} frozen={photo} />
       {photo ? (
         <PhotoMode onProgress={onPhotoProgress} />
+      ) : hdri ? (
+        // The real hall: soft contact shadows (AO) and glow on the lights, no colour grade
+        // (the hall shader undoes ACES so the photo keeps its own colours).
+        <EffectComposer multisampling={0} enableNormalPass={false}>
+          <N8AO aoRadius={2.4} distanceFalloff={0.7} intensity={2.6} quality="high" halfRes />
+          <Bloom luminanceThreshold={0.95} luminanceSmoothing={0.25} intensity={0.35} mipmapBlur />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+          {/* A camera's grain and lens falloff, so the furniture and the photo read as one shot. */}
+          <Vignette offset={0.32} darkness={0.42} />
+          <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.32} />
+          <SMAA />
+        </EffectComposer>
       ) : (
         <EffectComposer multisampling={0} enableNormalPass={false}>
           <N8AO aoRadius={2.2} distanceFalloff={0.6} intensity={2.4} quality="medium" halfRes />
@@ -186,7 +302,7 @@ export function Scene({ layout, sections, theme, view, viewNonce, layoutKey, pho
           <SMAA />
         </EffectComposer>
       )}
-      <Snapshot nonce={snapshotNonce} onSnapshot={onSnapshot} />
+      <Snapshot nonce={snapshotNonce} onSnapshot={onSnapshot} photo={!!photo} />
       <ReadySignal onReady={onReady} />
     </Canvas>
   );

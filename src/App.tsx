@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
-import { maxCapacity, SeatingStyle, STYLE_LABEL, STYLE_NOTE, STYLE_ORDER, CHART_ORDER, Venue, VENUES } from './data/venues';
+import { maxCapacity, SeatingStyle, STYLE_LABEL, STYLE_NOTE, STYLE_ORDER, CHART_ORDER, Venue, ALL_VENUES, ORGS, type OrgId } from './data/venues';
 import { buildLayout } from './layout/layout';
 import { ProposalModal } from './ui/ProposalModal';
 import { StyleIcon } from './ui/StyleIcon';
@@ -13,7 +13,7 @@ const EVENT_TYPES = ['Wedding', 'Corporate meeting', 'Conference', 'Product laun
 
 const URL_STATE = (() => {
   const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-  return { venue: q.get('venue'), style: q.get('style'), guests: q.get('guests'), theme: q.get('theme'), mode: q.get('mode'), spot: q.get('spot') };
+  return { venue: q.get('venue'), style: q.get('style'), guests: q.get('guests'), theme: q.get('theme'), mode: q.get('mode'), spot: q.get('spot'), org: q.get('org') };
 })();
 
 /** One event of the enquiry: its details and chosen hall, setup and theme. */
@@ -47,12 +47,18 @@ export default function App() {
   const [details, setDetails] = useState<EventDetails>({ eventType: 'Corporate meeting', date: '', slot: 'Full day', guests: URL_STATE.guests && Number(URL_STATE.guests) > 0 ? Math.floor(Number(URL_STATE.guests)) : '', rooms: '', budget: '' });
   // Initial setup can come from the URL (?venue=br1&style=cluster&guests=60),
   // so a configured room can be shared as a link.
-  const [venueId, setVenueId] = useState(() => (VENUES.some((v) => v.has3d && v.id === URL_STATE.venue) ? URL_STATE.venue! : 'br1'));
-  const [style, setStyle] = useState<SeatingStyle>(() => (STYLE_ORDER.includes(URL_STATE.style as SeatingStyle) ? (URL_STATE.style as SeatingStyle) : 'theatre'));
+  // The venue owner whose rooms are shown (?org=demo for the Demo meeting room).
+  const [orgId, setOrgId] = useState<OrgId>(() => (ORGS.some((o) => o.id === URL_STATE.org) ? (URL_STATE.org as OrgId) : 'itc'));
+  const org = ORGS.find((o) => o.id === orgId)!;
+  const VENUES = org.venues;
+  const [venueId, setVenueId] = useState(() => (VENUES.some((v) => v.has3d && v.id === URL_STATE.venue) ? URL_STATE.venue! : VENUES[0].id));
+  const [style, setStyle] = useState<SeatingStyle>(() => (STYLE_ORDER.includes(URL_STATE.style as SeatingStyle) ? (URL_STATE.style as SeatingStyle) : URL_STATE.org === 'demo' ? 'boardroom' : 'theatre'));
   // The theme the customer picked; until they pick one, the hotel's own dressing for the setup
   // (Classic Black for theatre and classroom, Classic White otherwise).
   const [themePick, setTheme] = useState<ThemeId | null>(() => THEMES.find((t) => t.id === URL_STATE.theme)?.id ?? null);
-  const theme = themePick ?? hotelTheme(style);
+  // The Demo room's own look (as in its photos) is black mesh chairs for every setup.
+  const houseTheme: ThemeId = orgId === 'demo' ? 'classic-black' : hotelTheme(style);
+  const theme = themePick ?? houseTheme;
   const [mode, setMode] = useState<'photo' | '3d'>(URL_STATE.mode === '3d' ? '3d' : 'photo');
   // Where the customer stands (Entrance / Centre / Near the stage), kept across Photo and 3D.
   const [spot, setSpot] = useState<ViewSpot>(() => (VIEW_SPOTS.includes(URL_STATE.spot as ViewSpot) ? (URL_STATE.spot as ViewSpot) : 'entrance'));
@@ -60,7 +66,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const markReady = useCallback(() => setReady(true), []);
 
-  const venue = VENUES.find((v) => v.id === venueId)!;
+  const venue = VENUES.find((v) => v.id === venueId) ?? VENUES[0];
   const guests = typeof details.guests === 'number' ? details.guests : 0;
   // Seat exactly the guests entered (never more than the chart allows).
   const layout = useMemo(() => buildLayout(venue, style, guests || undefined), [venue, style, guests]);
@@ -95,16 +101,16 @@ export default function App() {
   // The photo for this hall, setup and theme; when there is none the 3D model is shown instead,
   // so the customer always sees the hall.
   const photoIndex = usePhotoIndex();
-  const basePhoto = photoIndex ? photoFor(photoIndex, venueId, style, guests, themePick ?? hotelTheme(style)) : undefined;
+  const basePhoto = photoIndex ? photoFor(photoIndex, venue.id, style, guests, theme) : undefined;
   const noPhoto = !!photoIndex && basePhoto === undefined;
   const view: 'photo' | '3d' = mode === 'photo' && noPhoto ? '3d' : mode;
   // Photos exist with themes for some setups; the 3D model can dress every setup in every theme.
   const themed = view === '3d' || THEMED_STYLES.includes(style);
   // The theme on screen: photos of the other setups come only in Classic White or Black.
-  const shownTheme = themed || isClassic(theme) ? theme : hotelTheme(style);
+  const shownTheme = themed || isClassic(theme) ? theme : houseTheme;
   // The representative photo for this hall, setup, guest count and theme.
   // Ballroom 1's photo, adapted to this hall's walls (mirrored for Ballroom 3); null while it is prepared.
-  const hallPhoto = useHallPhotos(basePhoto, venueId);
+  const hallPhoto = useHallPhotos(basePhoto, venue.id);
   // While Ballroom 2/3's version of a new photo is prepared, keep the last one on screen.
   const lastPhoto = useRef(hallPhoto);
   if (hallPhoto) lastPhoto.current = hallPhoto;
@@ -146,7 +152,7 @@ export default function App() {
     load(list[a]);
   };
   const summaries = plans.map((e) => {
-    const v = VENUES.find((x) => x.id === e.venueId)!;
+    const v = ALL_VENUES.find((x) => x.id === e.venueId)!;
     const n = typeof e.details.guests === 'number' ? e.details.guests : 0;
     const isThemed = THEMED_STYLES.includes(e.style) || isClassic(e.theme);
     return {
@@ -162,12 +168,32 @@ export default function App() {
     [STYLE_LABEL[style], themed && themeName(photo.theme), `approx. ${photo.guests} guests`].filter(Boolean).join(' · ') +
       '';
 
+  /** Show another organisation's rooms, starting fresh (its first room, its own look). */
+  const switchOrg = (id: OrgId) => {
+    if (id === orgId) return;
+    const next = ORGS.find((o) => o.id === id)!;
+    setOrgId(id);
+    setVenueId(next.venues[0].id);
+    setStyle(id === 'demo' ? 'boardroom' : 'theatre');
+    setTheme(null);
+    setSaved([]);
+    setActive(0);
+    setSpot('entrance');
+  };
+
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">ITC MARATHA</span>
+          <span className="brand-mark">{org.name}</span>
           <span className="brand-sub">Event Studio</span>
+        </div>
+        <div className="org-switch" role="tablist" aria-label="Organisation">
+          {ORGS.map((o) => (
+            <button key={o.id} className={`org-btn ${o.id === orgId ? 'active' : ''}`} aria-pressed={o.id === orgId} onClick={() => switchOrg(o.id)}>
+              {o.id === 'itc' ? 'ITC Maratha' : o.id === 'demo' ? 'Demo' : 'Demo 2'}
+            </button>
+          ))}
         </div>
         <button className="btn-primary hide-mobile" onClick={() => setProposalOpen(true)}>
           Request a Proposal
@@ -193,8 +219,8 @@ export default function App() {
           {(!ready || (view === 'photo' && !shownPhoto)) && (
 
             <div className="loading">
-              <span className="loading-mark">ITC MARATHA</span>
-              <span>Preparing the ballroom…</span>
+              <span className="loading-mark">{org.name}</span>
+              <span>Preparing the {venue.name.toLowerCase().includes('ballroom') ? 'ballroom' : 'hall'}…</span>
             </div>
           )}
 
@@ -241,7 +267,7 @@ export default function App() {
                 <button role="tab" aria-selected={i === active} onClick={() => openEvent(i)}>
                   <span className="event-tab-name">Event {i + 1}</span>
                   <span className="event-tab-meta">
-                    {[e.details.date ? shortDate(e.details.date) : null, VENUES.find((v) => v.id === e.venueId)!.name, THEMED_STYLES.includes(e.style) || isClassic(e.theme) ? themeName(e.theme) : STYLE_LABEL[e.style]]
+                    {[e.details.date ? shortDate(e.details.date) : null, ALL_VENUES.find((v) => v.id === e.venueId)!.name, THEMED_STYLES.includes(e.style) || isClassic(e.theme) ? themeName(e.theme) : STYLE_LABEL[e.style]]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
@@ -323,7 +349,7 @@ export default function App() {
                 return (
                   <button
                     key={v.id}
-                    className={`hall ${venueId === v.id ? 'active' : ''}`}
+                    className={`hall ${venue.id === v.id ? 'active' : ''}`}
                     disabled={!v.has3d || !ok}
                     onClick={() => pickVenue(v)}
                     title={!v.has3d ? 'Floor plan awaited' : !ok ? `Seats up to ${maxCapacity(v)}` : undefined}
@@ -354,7 +380,7 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">{STYLE_NOTE[style]}. Capacity is from the ITC Maratha capacity chart.</p>
+            <p className="hint">{STYLE_NOTE[style]}. {orgId === 'itc' ? ' Capacity is from the ITC Maratha capacity chart.' : ''}</p>
           </div>
 
           <div className="step">
